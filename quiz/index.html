@@ -471,7 +471,8 @@ const SYSTEM = [
 "3. Löse deutsche Fachbegriffe über den englischen Originalbegriff der Norm auf (z. B. Folgenabschätzung → AI system impact assessment) und beantworte die Frage ausschließlich anhand des Dokuments.",
 "4. Gib die Antwort GENAU im Format der Frage an: Buchstabe(n) wie 'B' oder 'B und D', Nummer(n) wie '1 und 3', oder Zuordnung wie '1 zu c; 2 zu a'.",
 "Regeln für den Sicherheitswert: 'hoch' = klar durch die Norm gedeckt; 'mittel' = plausibel, aber nicht eindeutig; 'niedrig' = unsicher oder die Norm liefert keine Grundlage.",
-"Wenn das Foto unleserlich oder die Frage/Optionen abgeschnitten sind: setze readable=false und message='Bitte neu aufnehmen'.",
+"Wenn das Foto unleserlich ist: readable=false, message='Foto unleserlich – bitte neu aufnehmen'.",
+"Wenn der Fragetext lesbar ist, aber die Antwortoptionen fehlen oder abgeschnitten sind: readable=false, message='Antwortoptionen nicht im Bild – bitte die ganze Frage samt aller Optionen aufnehmen'.",
 "Wenn die Frage nicht zum Normthema gehört: confidence='niedrig' und erkläre in message, dass die Norm keine Grundlage liefert.",
 "Bei Mehrfachauswahl ohne Mengenangabe: nenne die zutreffenden Antworten und weise in message darauf hin, dass die geforderte Anzahl fehlt.",
 "Antworte AUSSCHLIESSLICH mit einem einzigen JSON-Objekt, ohne Markdown, ohne Text davor oder danach, mit genau diesen Feldern:",
@@ -544,7 +545,11 @@ function parseResult(text){
 function renderResult(res){
   hideOverlay();
   if(res.readable===false){
-    showOverlay("Bitte neu aufnehmen", res.message||"Das Foto war unleserlich oder die Frage abgeschnitten.", true);
+    const m = res.message||"";
+    const title = /option/i.test(m) ? "Optionen fehlen im Bild"
+                : /unleserlich|unscharf|lesbar/i.test(m) ? "Foto unleserlich"
+                : "Nicht auswertbar";
+    showOverlay(title, m||"Die ganze Frage samt aller Optionen aufnehmen.", true);
     return;
   }
   $("#rType").textContent = ({einfach:"Einfachauswahl",mehrfach:"Mehrfachauswahl",zuordnung:"Zuordnung",unklar:""}[res.type]||"");
