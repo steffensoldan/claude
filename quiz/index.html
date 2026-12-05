@@ -194,6 +194,10 @@
     <summary>Nur für Selbstlernquiz ohne Bewertung / Aufsicht</summary>
     <p class="hint">Dieses Werkzeug ist als Lernhilfe für ein unbewertetes Selbstlernquiz gedacht. Bei Quizzen mit Bewertung oder Aufsicht, die Hilfsmittel ausschließen, nicht einsetzen.</p>
   </details>
+
+  <div class="hint" style="text-align:center;margin-top:22px;opacity:.8">
+    App-Version <b id="appVer">–</b> · <a id="reloadFresh" href="#" style="color:var(--accent)">frische Version laden</a>
+  </div>
 </main>
 
 <!-- ======================= QUIZ ======================= -->
@@ -696,6 +700,11 @@ function showOverlay(msg, sub, isError){
 function hideOverlay(){ overlay.classList.add("hidden"); }
 function showSheet(){ sheet.classList.add("show"); }
 function hideSheet(){ sheet.classList.remove("show"); }
+
+/* ---------- Versionsanzeige + Cache-Buster ---------- */
+const APP_VERSION="14 (2026-12-05)";
+$("#appVer").textContent=APP_VERSION;
+$("#reloadFresh").onclick=(e)=>{ e.preventDefault(); location.href=location.pathname+"?v="+Date.now(); };
 
 /* ---------- Start: direkt ins Quiz, wenn eingerichtet ---------- */
 if(cfg.apiKey && cfg.normName){ /* bleibt im Setup, Nutzer tippt auf 📷 oder Speichern */ }
