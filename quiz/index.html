@@ -212,7 +212,6 @@
   <div class="controls" id="controls">
     <div class="mode-row">
       <button class="chip active" id="ttsBtn">🔊 Ton an</button>
-      <button class="chip" id="voiceBtn">🎤 Hören</button>
     </div>
     <div class="shutter-sub" id="shutterSub">Tippen · Leertaste / Bluetooth-Taster</div>
     <button id="shutter"><span class="ring"></span></button>
@@ -423,7 +422,7 @@ $("#toQuiz").onclick = ()=>{
   if(!cfg.apiKey || !cfg.normName){ return showSetupErr("Erst API-Key und Normtext einrichten."); }
   startQuiz();
 };
-$("#toSetup").onclick = ()=>{ clearTimeout(autoBackTimer); stopVoice(); try{speechSynthesis.cancel();}catch{} stopCamera(); showSetup(); };
+$("#toSetup").onclick = ()=>{ clearTimeout(autoBackTimer); try{speechSynthesis.cancel();}catch{} stopCamera(); showSetup(); };
 
 function showSetup(){
   quiz.classList.add("hidden"); setup.classList.remove("hidden"); setupBar.classList.remove("hidden");
@@ -436,7 +435,7 @@ async function startQuiz(){
   setup.classList.add("hidden"); setupBar.classList.add("hidden"); quiz.classList.remove("hidden");
   modelBadge.textContent = MODEL_LABEL[cfg.model]||cfg.model;
   if(cfg.tts===undefined){ cfg.tts=true; saveCfg(cfg); }
-  voiceOn=false; updateTtsUI(); updateVoiceUI();
+  updateTtsUI();
   hideSheet(); hideOverlay();
   await startCamera(false, true);
 }
@@ -461,9 +460,9 @@ async function startCamera(withAudio, force){
 }
 function stopCamera(){ if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; } }
 
-/* ---------- Ton (Vorlesen) & Sprachauslöser ---------- */
-let audioUnlocked=false, speaking=false, voiceOn=false, recog=null, autoBackTimer=null, recogRunning=false, recogWatch=null;
-const ttsBtn=$("#ttsBtn"), voiceBtn=$("#voiceBtn"), shutterSub=$("#shutterSub"), toastEl=$("#toast");
+/* ---------- Ton (Vorlesen) ---------- */
+let audioUnlocked=false, speaking=false, autoBackTimer=null;
+const ttsBtn=$("#ttsBtn"), shutterSub=$("#shutterSub"), toastEl=$("#toast");
 
 function toast(msg){ toastEl.textContent=msg; toastEl.classList.add("show");
   clearTimeout(toast._t); toast._t=setTimeout(()=>toastEl.classList.remove("show"),2800); }
@@ -471,12 +470,8 @@ function toast(msg){ toastEl.textContent=msg; toastEl.classList.add("show");
 function unlockAudio(){ if(audioUnlocked||!('speechSynthesis'in window)) return;
   try{ const u=new SpeechSynthesisUtterance(""); u.volume=0; speechSynthesis.speak(u); audioUnlocked=true; }catch{} }
 
-function updateSub(){ shutterSub.textContent = "Tippen · Leertaste"+(voiceOn?" · sag „fo“/„los“":""); }
 function updateTtsUI(){ ttsBtn.classList.toggle("active",!!cfg.tts);
   ttsBtn.textContent = cfg.tts?"🔊 Ton an":"🔇 Ton aus"; }
-function updateVoiceUI(){ voiceBtn.classList.toggle("active",voiceOn);
-  voiceBtn.classList.toggle("listening",voiceOn);
-  voiceBtn.textContent = voiceOn?"🎤 hört…":"🎤 Hören"; updateSub(); }
 
 function speak(text, onDone){
   if(!cfg.tts || !('speechSynthesis'in window) || !text){ if(onDone) onDone(); return; }
@@ -490,34 +485,22 @@ function speak(text, onDone){
     speechSynthesis.speak(u);
   }catch(e){ console.warn("tts",e); speaking=false; if(onDone) onDone(); }
 }
-function backToCamera(){ hideSheet(); hideOverlay(); }
+function backToCamera(){ hideSheet(); hideOverlay(); resumeCamera(); }
 function scheduleBack(ms){ clearTimeout(autoBackTimer); autoBackTimer=setTimeout(backToCamera, ms); }
 
-/* Auslöser per Spracherkennung (Systemerkenner – lässt die Kamera an).
-   Mikrofon-Pegelanalyse ist auf diesem iPhone nicht möglich (Kamera wird schwarz),
-   daher ein gesprochenes Wort: „los“ (auch „jetzt“, „start“, „o“). */
-function supportsVoice(){ return ('webkitSpeechRecognition'in window)||('SpeechRecognition'in window); }
-function safeStartRecog(){ if(!voiceOn || recogRunning || !recog) return;
-  try{ recog.start(); recogRunning=true; }catch(e){ /* Watchdog versucht es erneut */ } }
-function startVoice(){
-  if(!supportsVoice()){ toast("Sprachauslöser wird hier nicht unterstützt – Button, Leertaste oder Bluetooth-Taster nutzen"); return; }
-  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  recog=new SR(); recog.lang="de-DE"; recog.continuous=true; recog.interimResults=true; recog.maxAlternatives=1;
-  recog.onstart=()=>{ recogRunning=true; };
-  recog.onresult=e=>{ let t=""; for(const r of e.results) t+=r[0].transcript; t=t.toLowerCase().trim();
-    if(/(^|\s)(los|jetzt|start|aufnehmen|foto|fo+h?|pho|go|o+h*|oh+)(\s|$)/.test(t) && !busy && !speaking) capture(); };
-  recog.onerror=ev=>{ recogRunning=false;
-    if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){ voiceOn=false; updateVoiceUI(); toast("Mikrofon nicht erlaubt – in den Einstellungen freigeben"); } };
-  recog.onend=()=>{ recogRunning=false; if(voiceOn) setTimeout(safeStartRecog,250); };
-  voiceOn=true; recogRunning=false; safeStartRecog();
-  clearInterval(recogWatch); recogWatch=setInterval(()=>{ if(voiceOn && !recogRunning) safeStartRecog(); }, 2500);  // Wächter
-  updateVoiceUI(); toast("Höre auf „los“ …");
+/* Absicherung gegen eingefrorene/schwarze Kamera: Video neu anstoßen,
+   bei totem Track neu aufnehmen. */
+async function resumeCamera(){
+  if(quiz.classList.contains("hidden")) return;
+  const vt = stream && stream.getVideoTracks()[0];
+  if(!stream || !vt || vt.readyState!=="live"){ await startCamera(false, true); return; }
+  try{ if(video.paused) await video.play(); }catch{}
+  if(!video.videoWidth) await startCamera(false, true);
 }
-function stopVoice(){ voiceOn=false; clearInterval(recogWatch); recogWatch=null;
-  if(recog){ try{ recog.stop(); }catch{} recog=null; } recogRunning=false; updateVoiceUI(); }
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) resumeCamera(); });
+window.addEventListener("pageshow", ()=>resumeCamera());
 
 ttsBtn.onclick=()=>{ cfg.tts=!cfg.tts; saveCfg(cfg); unlockAudio(); updateTtsUI(); if(cfg.tts) speak("Ton an"); };
-voiceBtn.onclick=()=>{ unlockAudio(); voiceOn?stopVoice():startVoice(); };
 
 /* ---------- Auslöser: Button + Leertaste/Bluetooth ---------- */
 shutter.onclick = ()=>{ unlockAudio(); capture(); };
@@ -702,7 +685,7 @@ function showSheet(){ sheet.classList.add("show"); }
 function hideSheet(){ sheet.classList.remove("show"); }
 
 /* ---------- Versionsanzeige + Cache-Buster ---------- */
-const APP_VERSION="14 (2026-12-05)";
+const APP_VERSION="15 (2026-12-05)";
 $("#appVer").textContent=APP_VERSION;
 $("#reloadFresh").onclick=(e)=>{ e.preventDefault(); location.href=location.pathname+"?v="+Date.now(); };
 
