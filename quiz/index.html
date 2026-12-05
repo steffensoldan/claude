@@ -265,6 +265,19 @@ function loadCfg(){ try{ return JSON.parse(localStorage.getItem(CFG_KEY))||{}; }
 function saveCfg(c){ localStorage.setItem(CFG_KEY, JSON.stringify(c)); }
 let cfg = loadCfg();
 
+/* ---------- Robuste Helfer (iOS-sicher) ---------- */
+const memBytes = {};   // slot -> {buf, type, name} für die aktuelle Sitzung
+function withTimeout(p,ms){ return Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error("timeout")),ms))]); }
+async function idbSetSafe(k,v){ try{ await withTimeout(idb.set(k,v),4000); }catch(e){ console.warn("idb.set",e); } }
+async function idbGetSafe(k){ try{ return await withTimeout(idb.get(k),4000); }catch(e){ console.warn("idb.get",e); return null; } }
+function bufToB64(buf){ const b=new Uint8Array(buf); let s=""; const c=0x8000;
+  for(let i=0;i<b.length;i+=c){ s+=String.fromCharCode.apply(null,b.subarray(i,i+c)); } return btoa(s); }
+async function readBuf(file){ if(file.arrayBuffer) return await file.arrayBuffer();
+  return await new Promise((res,rej)=>{ const r=new FileReader();
+    r.onload=()=>res(r.result); r.onerror=()=>rej(r.error); r.readAsArrayBuffer(file); }); }
+function setStatus(el,kind,txt,dot){ el.className="status "+(kind||"");
+  el.innerHTML=`<span class="dot" style="background:var(--${dot||'muted'})"></span>`+esc(txt); }
+
 /* ---------- DOM ---------- */
 const $ = s=>document.querySelector(s);
 const setupBar=$("#setupbar"), setup=$("#setup"), quiz=$("#quiz");
@@ -310,36 +323,45 @@ $("#kursFile").onchange = e=> handlePdf(e.target.files[0], "kurs", kursStatus);
 
 async function handlePdf(file, slot, statusEl){
   if(!file) return;
-  if(file.type!=="application/pdf"){ statusEl.className="status err";
-    statusEl.textContent="Bitte eine PDF-Datei wählen."; return; }
-  statusEl.className="status work";
-  statusEl.innerHTML=`<span class="dot" style="background:var(--accent)"></span>speichere lokal…`;
-  try{
-    await idb.set(slot, file);                       // Blob lokal behalten (für Inline-Fallback & Re-Upload)
-    cfg[slot+"Name"]=file.name; cfg[slot+"FileId"]=null; saveCfg(cfg);
-    // Versuch: Files-API-Upload (einmalig)
-    const key = apiKeyEl.value.trim();
-    if(key){
-      statusEl.innerHTML=`<span class="dot" style="background:var(--accent)"></span>lade zur Files-API hoch…`;
-      try{
-        const id = await uploadFile(file, key);
-        cfg[slot+"FileId"]=id; saveCfg(cfg);
-      }catch(err){
-        // Fallback: inline. Kein harter Fehler.
-        cfg[slot+"FileId"]=null; saveCfg(cfg);
-        console.warn("Files-API-Upload fehlgeschlagen, nutze Inline:", err);
-      }
-    }
-    renderDocStatus();
-  }catch(err){
-    statusEl.className="status err";
-    statusEl.textContent="Speichern fehlgeschlagen: "+(err.message||err);
+  if(file.type!=="application/pdf"){ setStatus(statusEl,"err","Bitte eine PDF-Datei wählen.","niedrig"); return; }
+  setStatus(statusEl,"work","lese PDF…","accent");
+  let buf;
+  try{ buf = await readBuf(file); }
+  catch(e){ setStatus(statusEl,"err","Datei nicht lesbar: "+(e.message||e),"niedrig"); return; }
+  // 1) Im Speicher behalten (sofort verfügbar, hängt nie)
+  memBytes[slot] = { buf, type:"application/pdf", name:file.name };
+  cfg[slot+"Name"]=file.name; cfg[slot+"FileId"]=null; saveCfg(cfg);
+  // 2) Lokal persistieren – nur best effort, blockiert die Oberfläche nicht
+  idbSetSafe(slot, memBytes[slot]);
+  // 3) Einmaliger Files-API-Upload (braucht den Key)
+  const key = apiKeyEl.value.trim();
+  if(!key){
+    setStatus(statusEl,"ok",file.name+" · lokal bereit — API-Key eintragen, dann wird einmalig hochgeladen","mittel");
+    return;
   }
+  setStatus(statusEl,"work","lade zur Files-API hoch…","accent");
+  const ok = await ensureUploaded(slot);
+  setStatus(statusEl,"ok", file.name+(ok?" · hochgeladen (Files-API)":" · inline bereit (Upload nicht möglich)"),"hoch");
 }
 
-async function uploadFile(file, key){
+// Lädt die Bytes eines Slots einmalig zur Files-API hoch und merkt sich die file_id. true = file_id vorhanden.
+async function ensureUploaded(slot){
+  const key = apiKeyEl.value.trim();
+  if(!key) return false;
+  if(cfg[slot+"FileId"]) return true;
+  const rec = memBytes[slot] || await idbGetSafe(slot);
+  if(!rec || !rec.buf) return false;
+  try{
+    const blob = new Blob([rec.buf], { type:"application/pdf" });
+    const id = await uploadFile(blob, rec.name || (slot+".pdf"), key);
+    cfg[slot+"FileId"]=id; saveCfg(cfg);
+    return true;
+  }catch(e){ console.warn("Files-API-Upload fehlgeschlagen, nutze Inline:", e); return false; }
+}
+
+async function uploadFile(blob, name, key){
   const fd = new FormData();
-  fd.append("file", file, file.name || "norm.pdf");
+  fd.append("file", blob, name || "norm.pdf");
   const r = await fetch(API+"/files", {
     method:"POST",
     headers:{
@@ -356,12 +378,20 @@ async function uploadFile(file, key){
 }
 
 /* ---------- Speichern & Start ---------- */
-$("#saveStart").onclick = ()=>{
+$("#saveStart").onclick = async ()=>{
   setupErr.classList.add("hidden");
   const key = apiKeyEl.value.trim();
   if(!key){ return showSetupErr("Bitte den API-Key eintragen."); }
   if(!cfg.normName){ return showSetupErr("Bitte den Normtext (PDF) laden."); }
   cfg.apiKey = key; cfg.model = modelEl.value; saveCfg(cfg);
+  // Falls das PDF vor dem Key gewählt wurde: jetzt einmalig hochladen.
+  if(!cfg.normFileId){
+    setStatus(normStatus,"work","lade Normtext hoch…","accent");
+    const ok = await ensureUploaded("norm");
+    setStatus(normStatus,"ok",cfg.normName+(ok?" · hochgeladen (Files-API)":" · inline bereit"),"hoch");
+  }
+  if(cfg.kursName && !cfg.kursFileId){ await ensureUploaded("kurs"); }
+  renderDocStatus();
   startQuiz();
 };
 function showSetupErr(m){ setupErr.classList.remove("hidden"); setupErr.textContent=m; }
@@ -492,18 +522,14 @@ async function analyze(imgB64){
   return parseResult(text);
 }
 
-// Dokument-Block: file_id wenn vorhanden, sonst inline base64 aus IndexedDB
+// Dokument-Block: file_id wenn vorhanden, sonst inline base64 aus Speicher/IndexedDB
 async function docBlock(slot){
   const id = cfg[slot+"FileId"];
   if(id){ return { type:"document", source:{ type:"file", file_id:id } }; }
-  const blob = await idb.get(slot);
-  if(!blob) throw Object.assign(new Error("Normtext fehlt – bitte erneut laden."), {local:true});
-  const b64 = await blobToB64(blob);
-  return { type:"document", source:{ type:"base64", media_type:"application/pdf", data:b64 } };
-}
-function blobToB64(blob){
-  return new Promise((res,rej)=>{ const r=new FileReader();
-    r.onload=()=>res(r.result.split(",")[1]); r.onerror=()=>rej(r.error); r.readAsDataURL(blob); });
+  let rec = memBytes[slot];
+  if(!rec) rec = await idbGetSafe(slot);
+  if(!rec || !rec.buf) throw Object.assign(new Error("Normtext nicht verfügbar – in den Einstellungen erneut laden."), {local:true});
+  return { type:"document", source:{ type:"base64", media_type:"application/pdf", data:bufToB64(rec.buf) } };
 }
 
 function parseResult(text){
