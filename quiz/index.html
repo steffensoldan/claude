@@ -200,7 +200,6 @@
 <div id="quiz" class="hidden">
   <video id="video" playsinline autoplay muted></video>
   <div id="guide">
-    <div class="tip">Ganze Frage samt allen Optionen in den Rahmen · gerade von oben</div>
     <div class="frame"></div>
   </div>
   <button class="back" id="toSetup" title="Einstellungen">‹</button>
@@ -459,7 +458,7 @@ async function startCamera(withAudio, force){
 function stopCamera(){ if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; } }
 
 /* ---------- Ton (Vorlesen) & Sprachauslöser ---------- */
-let audioUnlocked=false, speaking=false, voiceOn=false, recog=null, autoBackTimer=null;
+let audioUnlocked=false, speaking=false, voiceOn=false, recog=null, autoBackTimer=null, recogRunning=false, recogWatch=null;
 const ttsBtn=$("#ttsBtn"), voiceBtn=$("#voiceBtn"), shutterSub=$("#shutterSub"), toastEl=$("#toast");
 
 function toast(msg){ toastEl.textContent=msg; toastEl.classList.add("show");
@@ -494,20 +493,24 @@ function scheduleBack(ms){ clearTimeout(autoBackTimer); autoBackTimer=setTimeout
    Mikrofon-Pegelanalyse ist auf diesem iPhone nicht möglich (Kamera wird schwarz),
    daher ein gesprochenes Wort: „los“ (auch „jetzt“, „start“, „o“). */
 function supportsVoice(){ return ('webkitSpeechRecognition'in window)||('SpeechRecognition'in window); }
+function safeStartRecog(){ if(!voiceOn || recogRunning || !recog) return;
+  try{ recog.start(); recogRunning=true; }catch(e){ /* Watchdog versucht es erneut */ } }
 function startVoice(){
   if(!supportsVoice()){ toast("Sprachauslöser wird hier nicht unterstützt – Button, Leertaste oder Bluetooth-Taster nutzen"); return; }
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  recog=new SR(); recog.lang="de-DE"; recog.continuous=false; recog.interimResults=true; recog.maxAlternatives=1;
+  recog=new SR(); recog.lang="de-DE"; recog.continuous=true; recog.interimResults=true; recog.maxAlternatives=1;
+  recog.onstart=()=>{ recogRunning=true; };
   recog.onresult=e=>{ let t=""; for(const r of e.results) t+=r[0].transcript; t=t.toLowerCase().trim();
     if(/(^|\s)(los|jetzt|start|aufnehmen|foto|fo+h?|pho|go|o+h*|oh+)(\s|$)/.test(t) && !busy && !speaking) capture(); };
-  recog.onerror=ev=>{ if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){
-      voiceOn=false; updateVoiceUI(); toast("Mikrofon nicht erlaubt – in den Einstellungen freigeben"); } };
-  recog.onend=()=>{ if(!voiceOn) return;               // nach jedem Ende zuverlässig neu starten
-    clearTimeout(recog._rt); recog._rt=setTimeout(()=>{ if(voiceOn){ try{ recog.start(); }catch(e){ console.warn("sr-restart",e); } } }, 300); };
-  voiceOn=true; try{ recog.start(); }catch(e){ console.warn("sr",e); }
+  recog.onerror=ev=>{ recogRunning=false;
+    if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){ voiceOn=false; updateVoiceUI(); toast("Mikrofon nicht erlaubt – in den Einstellungen freigeben"); } };
+  recog.onend=()=>{ recogRunning=false; if(voiceOn) setTimeout(safeStartRecog,250); };
+  voiceOn=true; recogRunning=false; safeStartRecog();
+  clearInterval(recogWatch); recogWatch=setInterval(()=>{ if(voiceOn && !recogRunning) safeStartRecog(); }, 2500);  // Wächter
   updateVoiceUI(); toast("Höre auf „los“ …");
 }
-function stopVoice(){ voiceOn=false; if(recog){ try{ recog.stop(); }catch{} recog=null; } updateVoiceUI(); }
+function stopVoice(){ voiceOn=false; clearInterval(recogWatch); recogWatch=null;
+  if(recog){ try{ recog.stop(); }catch{} recog=null; } recogRunning=false; updateVoiceUI(); }
 
 ttsBtn.onclick=()=>{ cfg.tts=!cfg.tts; saveCfg(cfg); unlockAudio(); updateTtsUI(); if(cfg.tts) speak("Ton an"); };
 voiceBtn.onclick=()=>{ unlockAudio(); voiceOn?stopVoice():startVoice(); };
