@@ -468,7 +468,7 @@ function toast(msg){ toastEl.textContent=msg; toastEl.classList.add("show");
 function unlockAudio(){ if(audioUnlocked||!('speechSynthesis'in window)) return;
   try{ const u=new SpeechSynthesisUtterance(""); u.volume=0; speechSynthesis.speak(u); audioUnlocked=true; }catch{} }
 
-function updateSub(){ shutterSub.textContent = "Tippen · Leertaste"+(voiceOn?" · sag „los“":""); }
+function updateSub(){ shutterSub.textContent = "Tippen · Leertaste"+(voiceOn?" · sag „fo“/„los“":""); }
 function updateTtsUI(){ ttsBtn.classList.toggle("active",!!cfg.tts);
   ttsBtn.textContent = cfg.tts?"🔊 Ton an":"🔇 Ton aus"; }
 function updateVoiceUI(){ voiceBtn.classList.toggle("active",voiceOn);
@@ -501,7 +501,7 @@ function startVoice(){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   recog=new SR(); recog.lang="de-DE"; recog.continuous=false; recog.interimResults=true; recog.maxAlternatives=1;
   recog.onresult=e=>{ let t=""; for(const r of e.results) t+=r[0].transcript; t=t.toLowerCase().trim();
-    if(/(^|\s)(los|jetzt|start|aufnehmen|foto|go|o+h*|oh+)(\s|$)/.test(t) && !busy && !speaking) capture(); };
+    if(/(^|\s)(los|jetzt|start|aufnehmen|foto|fo+h?|pho|go|o+h*|oh+)(\s|$)/.test(t) && !busy && !speaking) capture(); };
   recog.onerror=ev=>{ if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){
       voiceOn=false; updateVoiceUI(); toast("Mikrofon nicht erlaubt – in den Einstellungen freigeben"); } };
   recog.onend=()=>{ if(voiceOn && !speaking){ try{ recog.start(); }catch{} } };
