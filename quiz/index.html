@@ -420,7 +420,7 @@ $("#toQuiz").onclick = ()=>{
   if(!cfg.apiKey || !cfg.normName){ return showSetupErr("Erst API-Key und Normtext einrichten."); }
   startQuiz();
 };
-$("#toSetup").onclick = ()=>{ stopVoice(); try{speechSynthesis.cancel();}catch{} stopCamera(); showSetup(); };
+$("#toSetup").onclick = ()=>{ clearTimeout(autoBackTimer); stopVoice(); try{speechSynthesis.cancel();}catch{} stopCamera(); showSetup(); };
 
 function showSetup(){
   quiz.classList.add("hidden"); setup.classList.remove("hidden"); setupBar.classList.remove("hidden");
@@ -454,7 +454,7 @@ async function startCamera(){
 function stopCamera(){ if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; } }
 
 /* ---------- Ton (Vorlesen) & Sprachauslöser ---------- */
-let audioUnlocked=false, speaking=false, voiceOn=false, recog=null;
+let audioUnlocked=false, speaking=false, voiceOn=false, recog=null, autoBackTimer=null;
 const ttsBtn=$("#ttsBtn"), voiceBtn=$("#voiceBtn"), shutterSub=$("#shutterSub"), toastEl=$("#toast");
 
 function toast(msg){ toastEl.textContent=msg; toastEl.classList.add("show");
@@ -463,25 +463,29 @@ function toast(msg){ toastEl.textContent=msg; toastEl.classList.add("show");
 function unlockAudio(){ if(audioUnlocked||!('speechSynthesis'in window)) return;
   try{ const u=new SpeechSynthesisUtterance(""); u.volume=0; speechSynthesis.speak(u); audioUnlocked=true; }catch{} }
 
-function updateSub(){ shutterSub.textContent = "Tippen · Leertaste"+(voiceOn?" · sag „o“":""); }
+function updateSub(){ shutterSub.textContent = "Tippen · Leertaste"+(voiceOn?" · sag „o“/„los“":""); }
 function updateTtsUI(){ ttsBtn.classList.toggle("active",!!cfg.tts);
   ttsBtn.textContent = cfg.tts?"🔊 Ton an":"🔇 Ton aus"; }
 function updateVoiceUI(){ voiceBtn.classList.toggle("active",voiceOn);
   voiceBtn.classList.toggle("listening",voiceOn);
   voiceBtn.textContent = voiceOn?"🎤 hört…":"🎤 Hören"; updateSub(); }
 
-function speak(text){
-  if(!cfg.tts || !('speechSynthesis'in window) || !text) return;
+function speak(text, onDone){
+  if(!cfg.tts || !('speechSynthesis'in window) || !text){ if(onDone) onDone(); return; }
   try{
     speechSynthesis.cancel();
     if(recog){ try{ recog.stop(); }catch{} }            // nicht die eigene Stimme hören
     speaking=true;
     const u=new SpeechSynthesisUtterance(text); u.lang="de-DE"; u.rate=1.0;
-    const done=()=>{ speaking=false; if(voiceOn){ try{ recog&&recog.start(); }catch{} } };
+    let fired=false;
+    const done=()=>{ if(fired) return; fired=true; speaking=false;
+      if(voiceOn){ try{ recog&&recog.start(); }catch{} } if(onDone){ try{onDone();}catch{} } };
     u.onend=done; u.onerror=done;
     speechSynthesis.speak(u);
-  }catch(e){ console.warn("tts",e); speaking=false; }
+  }catch(e){ console.warn("tts",e); speaking=false; if(onDone) onDone(); }
 }
+function backToCamera(){ hideSheet(); hideOverlay(); }
+function scheduleBack(ms){ clearTimeout(autoBackTimer); autoBackTimer=setTimeout(backToCamera, ms); }
 
 /* Auslöser per Spracherkennung (Systemerkenner – stört die Kamera nicht).
    Auslösewort: „o“ (auch „los“, „jetzt“, „start“). */
@@ -491,7 +495,7 @@ function startVoice(){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   recog=new SR(); recog.lang="de-DE"; recog.continuous=false; recog.interimResults=true; recog.maxAlternatives=1;
   recog.onresult=e=>{ let t=""; for(const r of e.results) t+=r[0].transcript; t=t.toLowerCase().trim();
-    if(/(^|\s)(o+h*|oh+|los|jetzt|start|aufnehmen|foto|go)(\s|$)/.test(t) && !busy && !speaking) capture(); };
+    if(/(^|\s)(o+h*|oh+|h?m{2,}|mhm|los|jetzt|start|aufnehmen|foto|go)(\s|$)/.test(t) && !busy && !speaking) capture(); };
   recog.onerror=ev=>{ if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){
       voiceOn=false; updateVoiceUI(); toast("Mikrofon nicht erlaubt – in den Einstellungen freigeben"); } };
   recog.onend=()=>{ if(voiceOn && !speaking){ try{ recog.start(); }catch{} } };
@@ -516,7 +520,7 @@ $("#ovClose").onclick = ()=> hideOverlay();
 async function capture(){
   if(busy){ toast("Auswertung läuft noch…"); return; }
   if(!video.videoWidth){ toast("Kamera nicht aktiv – starte neu…"); startCamera(); return; }
-  busy=true; shutter.disabled=true; hideSheet();
+  busy=true; shutter.disabled=true; clearTimeout(autoBackTimer); hideSheet();
   showOverlay("Analysiere…","", false);
   try{
     const img = grabFrame();            // {data(base64), media}
@@ -634,7 +638,8 @@ function renderResult(res){
                 : /unleserlich|unscharf|lesbar/i.test(m) ? "Foto unleserlich"
                 : "Nicht auswertbar";
     showOverlay(title, m||"Die ganze Frage samt aller Optionen aufnehmen.", true);
-    speak(m||title);
+    if(cfg.tts && ('speechSynthesis'in window)){ scheduleBack(9000); speak(m||title, ()=>scheduleBack(2500)); }
+    else scheduleBack(6500);
     return;
   }
   $("#rType").textContent = ({einfach:"Einfachauswahl",mehrfach:"Mehrfachauswahl",zuordnung:"Zuordnung",unklar:""}[res.type]||"");
@@ -651,7 +656,9 @@ function renderResult(res){
   else $("#rReasonWrap").classList.add("hidden");
   $("#rReasonWrap").open=false;
   showSheet();
-  speak("Antwort: "+(res.answer||"keine Antwort")+". Sicherheit "+(conf==="hoch"?"hoch":conf==="niedrig"?"niedrig":"mittel")+".");
+  const phrase = "Antwort: "+(res.answer||"keine Antwort")+". Sicherheit "+(conf==="hoch"?"hoch":conf==="niedrig"?"niedrig":"mittel")+".";
+  if(cfg.tts && ('speechSynthesis'in window)){ scheduleBack(10000); speak(phrase, ()=>scheduleBack(2000)); }
+  else scheduleBack(6000);
 }
 
 /* ---------- Fehlerbehandlung ---------- */
