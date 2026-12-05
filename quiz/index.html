@@ -435,26 +435,32 @@ async function startQuiz(){
   if(cfg.tts===undefined){ cfg.tts=true; saveCfg(cfg); }
   voiceOn=false; updateTtsUI(); updateVoiceUI();
   hideSheet(); hideOverlay();
-  await startCamera();
+  await startCamera(false, true);
 }
-async function startCamera(){
-  if(stream && video.videoWidth) { hideOverlay(); return true; }
+async function startCamera(withAudio, force){
+  if(!force && stream && video.videoWidth){
+    const vt=stream.getVideoTracks()[0], hasAudio=stream.getAudioTracks().length>0;
+    if(vt && vt.readyState==="live" && (!!withAudio===hasAudio)){ hideOverlay(); return true; }
+  }
   try{
+    if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; }
     stream = await navigator.mediaDevices.getUserMedia({
-      video:{ facingMode:{ideal:"environment"}, width:{ideal:1920}, height:{ideal:1080} }, audio:false
+      video:{ facingMode:{ideal:"environment"}, width:{ideal:1920}, height:{ideal:1080} },
+      audio: withAudio ? { echoCancellation:true, noiseSuppression:true, autoGainControl:false } : false
     });
     video.srcObject = stream;
     await video.play().catch(()=>{});
     hideOverlay(); return true;
   }catch(err){
-    showOverlay("Kamerazugriff nötig", "Bitte Kamerazugriff erlauben. ("+(err.name||err)+")", true);
+    showOverlay("Zugriff nötig", "Bitte Kamera"+(withAudio?" und Mikrofon":"")+" erlauben. ("+(err.name||err)+")", true);
     return false;
   }
 }
 function stopCamera(){ if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; } }
 
 /* ---------- Ton (Vorlesen) & Sprachauslöser ---------- */
-let audioUnlocked=false, speaking=false, voiceOn=false, recog=null, autoBackTimer=null;
+let audioUnlocked=false, speaking=false, voiceOn=false, autoBackTimer=null;
+let audioCtx=null, rafId=null;
 const ttsBtn=$("#ttsBtn"), voiceBtn=$("#voiceBtn"), shutterSub=$("#shutterSub"), toastEl=$("#toast");
 
 function toast(msg){ toastEl.textContent=msg; toastEl.classList.add("show");
@@ -463,7 +469,7 @@ function toast(msg){ toastEl.textContent=msg; toastEl.classList.add("show");
 function unlockAudio(){ if(audioUnlocked||!('speechSynthesis'in window)) return;
   try{ const u=new SpeechSynthesisUtterance(""); u.volume=0; speechSynthesis.speak(u); audioUnlocked=true; }catch{} }
 
-function updateSub(){ shutterSub.textContent = "Tippen · Leertaste"+(voiceOn?" · sag „o“/„los“":""); }
+function updateSub(){ shutterSub.textContent = "Tippen · Leertaste"+(voiceOn?" · Laut halten („mmm“)":""); }
 function updateTtsUI(){ ttsBtn.classList.toggle("active",!!cfg.tts);
   ttsBtn.textContent = cfg.tts?"🔊 Ton an":"🔇 Ton aus"; }
 function updateVoiceUI(){ voiceBtn.classList.toggle("active",voiceOn);
@@ -474,12 +480,10 @@ function speak(text, onDone){
   if(!cfg.tts || !('speechSynthesis'in window) || !text){ if(onDone) onDone(); return; }
   try{
     speechSynthesis.cancel();
-    if(recog){ try{ recog.stop(); }catch{} }            // nicht die eigene Stimme hören
-    speaking=true;
+    speaking=true;                                       // Detektor hört währenddessen weg
     const u=new SpeechSynthesisUtterance(text); u.lang="de-DE"; u.rate=1.0;
     let fired=false;
-    const done=()=>{ if(fired) return; fired=true; speaking=false;
-      if(voiceOn){ try{ recog&&recog.start(); }catch{} } if(onDone){ try{onDone();}catch{} } };
+    const done=()=>{ if(fired) return; fired=true; speaking=false; if(onDone){ try{onDone();}catch{} } };
     u.onend=done; u.onerror=done;
     speechSynthesis.speak(u);
   }catch(e){ console.warn("tts",e); speaking=false; if(onDone) onDone(); }
@@ -487,22 +491,45 @@ function speak(text, onDone){
 function backToCamera(){ hideSheet(); hideOverlay(); }
 function scheduleBack(ms){ clearTimeout(autoBackTimer); autoBackTimer=setTimeout(backToCamera, ms); }
 
-/* Auslöser per Spracherkennung (Systemerkenner – stört die Kamera nicht).
-   Auslösewort: „o“ (auch „los“, „jetzt“, „start“). */
-function supportsVoice(){ return ('webkitSpeechRecognition'in window)||('SpeechRecognition'in window); }
-function startVoice(){
-  if(!supportsVoice()){ toast("Sprachauslöser wird hier nicht unterstützt – Button oder Leertaste nutzen"); return; }
-  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  recog=new SR(); recog.lang="de-DE"; recog.continuous=false; recog.interimResults=true; recog.maxAlternatives=1;
-  recog.onresult=e=>{ let t=""; for(const r of e.results) t+=r[0].transcript; t=t.toLowerCase().trim();
-    if(/(^|\s)(o+h*|oh+|h?m{2,}|mhm|los|jetzt|start|aufnehmen|foto|go)(\s|$)/.test(t) && !busy && !speaking) capture(); };
-  recog.onerror=ev=>{ if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){
-      voiceOn=false; updateVoiceUI(); toast("Mikrofon nicht erlaubt – in den Einstellungen freigeben"); } };
-  recog.onend=()=>{ if(voiceOn && !speaking){ try{ recog.start(); }catch{} } };
-  voiceOn=true; try{ recog.start(); }catch(e){ console.warn("sr",e); }
-  updateVoiceUI(); toast("Höre auf „o“ / „los“ …");
+/* Auslöser per gehaltenem Laut (z. B. „mmm“/„ooo“): Pegel wird aus der Audiospur
+   DESSELBEN Streams gelesen, der auch die Kamera liefert – also kein zweiter
+   Mikrofon-Zugriff, damit die Kamera anbleibt. */
+const HOLD_MS=600;   // so lange muss der Laut ununterbrochen anhalten
+async function startVoice(){
+  const ok = await startCamera(true, true);   // Kamera + Mikrofon in EINEM Stream
+  if(!ok){ voiceOn=false; updateVoiceUI(); return; }
+  if(!stream.getAudioTracks().length){ toast("Mikrofon nicht verfügbar"); return; }
+  try{
+    audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+    await audioCtx.resume().catch(()=>{});
+  }catch(e){ toast("Audio nicht verfügbar"); return; }
+  const src = audioCtx.createMediaStreamSource(stream);
+  const analyser = audioCtx.createAnalyser(); analyser.fftSize=1024; src.connect(analyser);
+  const buf = new Float32Array(analyser.fftSize);
+  let overSince=0, armed=true, floor=0.02;
+  voiceOn=true; updateVoiceUI(); toast("Höre auf anhaltenden Laut („mmm“) …");
+  const tick=()=>{
+    if(!voiceOn) return;
+    analyser.getFloatTimeDomainData(buf);
+    let sum=0; for(let i=0;i<buf.length;i++){ const v=buf[i]; sum+=v*v; }
+    const rms=Math.sqrt(sum/buf.length);
+    const thresh=Math.max(0.09, floor+0.08);             // höher -> weniger empfindlich
+    if(rms<thresh) floor = floor*0.97 + rms*0.03;         // Grundrauschen nachführen
+    if(!speaking && !busy && armed && rms>thresh){
+      if(!overSince) overSince=performance.now();
+      else if(performance.now()-overSince>=HOLD_MS){ armed=false; overSince=0; capture(); }
+    } else if(rms<=thresh){ overSince=0; }
+    if(!armed && rms<thresh*0.6) armed=true;               // erst wieder scharf, wenn still
+    rafId=requestAnimationFrame(tick);
+  };
+  rafId=requestAnimationFrame(tick);
 }
-function stopVoice(){ voiceOn=false; if(recog){ try{ recog.stop(); }catch{} recog=null; } updateVoiceUI(); }
+function stopVoice(){
+  voiceOn=false;
+  if(rafId){ cancelAnimationFrame(rafId); rafId=null; }
+  if(stream){ stream.getAudioTracks().forEach(t=>t.stop()); }   // Mikro aus, Kamerabild bleibt
+  updateVoiceUI();
+}
 
 ttsBtn.onclick=()=>{ cfg.tts=!cfg.tts; saveCfg(cfg); unlockAudio(); updateTtsUI(); if(cfg.tts) speak("Ton an"); };
 voiceBtn.onclick=()=>{ unlockAudio(); voiceOn?stopVoice():startVoice(); };
@@ -519,7 +546,7 @@ $("#ovClose").onclick = ()=> hideOverlay();
 /* ---------- Capture → verkleinern → analysieren ---------- */
 async function capture(){
   if(busy){ toast("Auswertung läuft noch…"); return; }
-  if(!video.videoWidth){ toast("Kamera nicht aktiv – starte neu…"); startCamera(); return; }
+  if(!video.videoWidth){ toast("Kamera nicht aktiv – starte neu…"); startCamera(voiceOn, true); return; }
   busy=true; shutter.disabled=true; clearTimeout(autoBackTimer); hideSheet();
   showOverlay("Analysiere…","", false);
   try{
