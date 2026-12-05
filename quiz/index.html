@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0b0d12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Quiz">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Crect width='180' height='180' rx='40' fill='%230b0d12'/%3E%3Ctext x='50%25' y='54%25' font-size='96' text-anchor='middle' dominant-baseline='middle' fill='%235b8def'%3E%3F%3C/text%3E%3C/svg%3E">
+<title>Quiz-Assistent</title>
+<style>
+  :root{
+    --bg:#0b0d12; --panel:#151922; --panel2:#1d2330; --line:#2a3242;
+    --txt:#e8ecf3; --muted:#97a2b5; --accent:#5b8def;
+    --hoch:#2ecc71; --mittel:#f1b24a; --niedrig:#ef5e5e;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    overscroll-behavior:none}
+  body{display:flex;flex-direction:column;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  .hidden{display:none!important}
+  button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
+  h1{font-size:19px;margin:0}
+  h2{font-size:15px;margin:22px 0 10px;color:var(--muted);font-weight:600;
+    text-transform:uppercase;letter-spacing:.04em}
+  label{display:block;font-size:14px;color:var(--muted);margin:14px 0 6px}
+  input[type=text],input[type=password],select{
+    width:100%;padding:13px 14px;background:var(--panel2);border:1px solid var(--line);
+    border-radius:11px;color:var(--txt);font-size:16px;outline:none}
+  input:focus,select:focus{border-color:var(--accent)}
+  select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%2397a2b5' stroke-width='1.8' fill='none'/%3E%3C/svg%3E");
+    background-repeat:no-repeat;background-position:right 14px center;padding-right:38px}
+
+  /* ---------- Topbar ---------- */
+  .topbar{display:flex;align-items:center;justify-content:space-between;
+    padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+  .icon-btn{width:40px;height:40px;border-radius:10px;background:var(--panel2);
+    display:flex;align-items:center;justify-content:center;font-size:20px}
+
+  /* ---------- Setup ---------- */
+  #setup{flex:1;overflow-y:auto;padding:18px 16px 40px;-webkit-overflow-scrolling:touch}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:16px;margin-bottom:14px}
+  .hint{font-size:12.5px;color:var(--muted);margin-top:7px;line-height:1.45}
+  .file-row{display:flex;gap:10px;align-items:center;margin-top:6px}
+  .btn{display:inline-block;padding:12px 16px;border-radius:11px;background:var(--panel2);
+    border:1px solid var(--line);font-size:15px;font-weight:600;text-align:center}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;width:100%;
+    padding:15px;font-size:16px}
+  .btn.block{width:100%}
+  .status{font-size:13px;margin-top:8px;padding:9px 11px;border-radius:9px;
+    background:var(--panel2);border:1px solid var(--line);line-height:1.45}
+  .status.ok{border-color:#2d5a3a;color:#9fe0b4}
+  .status.err{border-color:#5a2d2d;color:#f0a9a9}
+  .status.work{border-color:#3a4a6a;color:#a9c4f0}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:middle}
+  details.adv{margin-top:6px}
+  details.adv>summary{list-style:none;cursor:pointer;color:var(--muted);font-size:13px;padding:6px 0}
+  details.adv>summary::-webkit-details-marker{display:none}
+
+  /* ---------- Quiz ---------- */
+  #quiz{flex:1;position:relative;background:#000;overflow:hidden}
+  #video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  #guide{position:absolute;inset:0;pointer-events:none}
+  #guide .frame{position:absolute;left:5%;right:5%;top:9%;bottom:34%;
+    border:2px dashed rgba(255,255,255,.35);border-radius:14px}
+  #guide .tip{position:absolute;left:0;right:0;top:3%;text-align:center;
+    color:rgba(255,255,255,.75);font-size:12.5px;text-shadow:0 1px 3px #000}
+
+  .controls{position:absolute;left:0;right:0;bottom:0;
+    padding:16px 16px calc(16px + env(safe-area-inset-bottom));
+    display:flex;flex-direction:column;align-items:center;gap:12px;
+    background:linear-gradient(to top,rgba(0,0,0,.72),rgba(0,0,0,0))}
+  #shutter{width:92px;height:92px;border-radius:50%;background:#fff;
+    border:5px solid rgba(255,255,255,.45);box-shadow:0 4px 18px rgba(0,0,0,.5);
+    display:flex;align-items:center;justify-content:center;transition:transform .08s}
+  #shutter:active{transform:scale(.92)}
+  #shutter .ring{width:66px;height:66px;border-radius:50%;background:#fff;
+    border:2px solid #0b0d12}
+  #shutter[disabled]{opacity:.5}
+  .shutter-sub{color:rgba(255,255,255,.7);font-size:12px}
+
+  /* ---------- Result sheet ---------- */
+  #sheet{position:absolute;left:0;right:0;bottom:0;max-height:88%;
+    background:var(--panel);border-top-left-radius:20px;border-top-right-radius:20px;
+    border-top:1px solid var(--line);transform:translateY(102%);
+    transition:transform .26s cubic-bezier(.2,.8,.2,1);
+    padding:10px 18px calc(20px + env(safe-area-inset-bottom));overflow-y:auto;z-index:5}
+  #sheet.show{transform:translateY(0)}
+  .grip{width:40px;height:4px;border-radius:2px;background:var(--line);margin:4px auto 12px}
+  .answer-big{font-size:46px;font-weight:800;line-height:1.1;margin:4px 0 2px;
+    word-break:break-word}
+  .type-tag{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  .conf{display:inline-flex;align-items:center;gap:8px;margin:14px 0 2px;
+    font-size:16px;font-weight:700;padding:8px 14px;border-radius:11px;background:var(--panel2)}
+  .conf .dot{width:11px;height:11px;margin:0}
+  .conf.hoch{color:var(--hoch)} .conf.hoch .dot{background:var(--hoch)}
+  .conf.mittel{color:var(--mittel)} .conf.mittel .dot{background:var(--mittel)}
+  .conf.niedrig{color:var(--niedrig)} .conf.niedrig .dot{background:var(--niedrig)}
+  .note{margin-top:12px;font-size:14px;color:var(--mittel);line-height:1.5}
+  details.reason{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
+  details.reason>summary{list-style:none;cursor:pointer;color:var(--accent);
+    font-size:14px;font-weight:600}
+  details.reason>summary::-webkit-details-marker{display:none}
+  details.reason>summary::after{content:" ▾"}
+  details.reason[open]>summary::after{content:" ▴"}
+  .reason-body{margin-top:10px;font-size:15px;color:var(--txt);line-height:1.55}
+  .sheet-actions{display:flex;gap:10px;margin-top:20px}
+  .sheet-actions .btn{flex:1}
+
+  /* overlay states on quiz */
+  #overlay{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:16px;background:rgba(5,7,11,.82);
+    padding:28px;text-align:center}
+  .spinner{width:46px;height:46px;border-radius:50%;border:4px solid rgba(255,255,255,.18);
+    border-top-color:var(--accent);animation:spin .9s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #overlay .msg{font-size:16px;color:var(--txt);max-width:300px;line-height:1.5}
+  #overlay .sub{font-size:13px;color:var(--muted)}
+
+  .badge{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px;z-index:4;
+    background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.15);border-radius:20px;
+    padding:6px 12px;font-size:12px;color:#fff}
+  .back{position:absolute;top:calc(10px + env(safe-area-inset-top));left:12px;z-index:4;
+    width:40px;height:40px;border-radius:50%;background:rgba(0,0,0,.5);
+    border:1px solid rgba(255,255,255,.15);display:flex;align-items:center;justify-content:center;font-size:20px;color:#fff}
+</style>
+</head>
+<body>
+
+<!-- ======================= SETUP ======================= -->
+<div class="topbar" id="setupbar">
+  <h1>Quiz-Assistent · ISO/IEC 42001</h1>
+  <button class="icon-btn" id="toQuiz" title="Zum Quiz">📷</button>
+</div>
+
+<main id="setup">
+  <div class="card">
+    <h2 style="margin-top:4px">1 · API-Schlüssel</h2>
+    <label for="apiKey">Anthropic API-Key (bleibt nur auf diesem Gerät)</label>
+    <input type="password" id="apiKey" placeholder="sk-ant-…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+    <p class="hint">Wird ausschließlich im Browser dieses Handys gespeichert (localStorage) und nur an die Anthropic-API gesendet. Nie im Code, nie auf GitHub. Bei Verlust des Handys den Key in der Console löschen.</p>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:4px">2 · Modell</h2>
+    <select id="model">
+      <option value="claude-sonnet-5-5">Sonnet 5.5 — ausgewogen (Standard)</option>
+      <option value="claude-haiku-5-5">Haiku 5.5 — günstigste Variante</option>
+      <option value="claude-opus-5-5">Opus 5.5 — höchste Genauigkeit</option>
+    </select>
+    <p class="hint">Nach den ersten Testfotos hier Qualität gegen Kosten feinjustieren.</p>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:4px">3 · Normtext (Pflicht)</h2>
+    <label>ISO/IEC 42001 als PDF (englische Originalfassung)</label>
+    <div class="file-row">
+      <button class="btn" id="pickNorm">PDF wählen</button>
+    </div>
+    <input type="file" id="normFile" accept="application/pdf" class="hidden">
+    <div class="status" id="normStatus"><span class="dot" style="background:var(--muted)"></span>noch nicht geladen</div>
+    <p class="hint">Das PDF bleibt lokal auf dem Handy (IndexedDB). Es wird zunächst einmalig über die Files-API hochgeladen und danach nur referenziert; klappt das im Browser nicht, sendet die App es pro Anfrage inline. In beiden Fällen per Prompt-Caching zwischengespeichert.</p>
+
+    <details class="adv">
+      <summary>+ Optionale zweite Quelle (Kursskript / Folien)</summary>
+      <label>Kursskript als PDF (optional)</label>
+      <div class="file-row">
+        <button class="btn" id="pickKurs">PDF wählen</button>
+      </div>
+      <input type="file" id="kursFile" accept="application/pdf" class="hidden">
+      <div class="status" id="kursStatus"><span class="dot" style="background:var(--muted)"></span>nicht gesetzt</div>
+      <p class="hint">Quizfragen stammen oft aus dem Kurs und weichen im Wortlaut von der Norm ab. Wenn gesetzt, wird das Skript als zweite Quelle mitgeschickt.</p>
+    </details>
+  </div>
+
+  <button class="btn primary" id="saveStart">Speichern & zum Quiz</button>
+  <div class="status err hidden" id="setupErr" style="margin-top:12px"></div>
+
+  <details class="adv" style="margin-top:18px">
+    <summary>Nur für Selbstlernquiz ohne Bewertung / Aufsicht</summary>
+    <p class="hint">Dieses Werkzeug ist als Lernhilfe für ein unbewertetes Selbstlernquiz gedacht. Bei Quizzen mit Bewertung oder Aufsicht, die Hilfsmittel ausschließen, nicht einsetzen.</p>
+  </details>
+</main>
+
+<!-- ======================= QUIZ ======================= -->
+<div id="quiz" class="hidden">
+  <video id="video" playsinline autoplay muted></video>
+  <div id="guide">
+    <div class="tip">Ganze Frage samt allen Optionen in den Rahmen · gerade von oben</div>
+    <div class="frame"></div>
+  </div>
+  <button class="back" id="toSetup" title="Einstellungen">‹</button>
+  <div class="badge" id="modelBadge">Sonnet 5.5</div>
+
+  <div class="controls" id="controls">
+    <div class="shutter-sub">Tippen · oder Leertaste / Bluetooth-Taster</div>
+    <button id="shutter"><span class="ring"></span></button>
+  </div>
+
+  <!-- processing / error overlay -->
+  <div id="overlay" class="hidden">
+    <div id="ovSpinner" class="spinner"></div>
+    <div class="msg" id="ovMsg">Analysiere…</div>
+    <div class="sub" id="ovSub"></div>
+    <button class="btn" id="ovClose" style="margin-top:6px;display:none">Schließen</button>
+  </div>
+
+  <!-- result sheet -->
+  <div id="sheet">
+    <div class="grip"></div>
+    <div class="type-tag" id="rType"></div>
+    <div class="answer-big" id="rAnswer"></div>
+    <div class="conf" id="rConf"><span class="dot"></span><span id="rConfTxt"></span></div>
+    <div class="note hidden" id="rNote"></div>
+    <details class="reason" id="rReasonWrap">
+      <summary>Begründung</summary>
+      <div class="reason-body" id="rReason"></div>
+    </details>
+    <div class="sheet-actions">
+      <button class="btn block primary" id="again">Nächste Frage</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const API = "https://api.anthropic.com/v1";
+const AV = "2023-06-01";
+const MODEL_LABEL = {
+  "claude-sonnet-5-5":"Sonnet 5.5","claude-haiku-5-5":"Haiku 5.5","claude-opus-5-5":"Opus 5.5"
+};
+const MAX_EDGE = 1568;         // Anthropic-Empfehlung für Bild-Längskante
+const JPEG_Q = 0.72;
+
+/* ---------- kleine IndexedDB für die PDF-Blobs ---------- */
+const idb = (()=> {
+  let dbp;
+  function open(){
+    return dbp || (dbp = new Promise((res,rej)=>{
+      const r = indexedDB.open("quiz42001",1);
+      r.onupgradeneeded = ()=> r.result.createObjectStore("files");
+      r.onsuccess = ()=> res(r.result);
+      r.onerror = ()=> rej(r.error);
+    }));
+  }
+  async function set(k,v){ const db=await open(); return new Promise((res,rej)=>{
+    const t=db.transaction("files","readwrite"); t.objectStore("files").put(v,k);
+    t.oncomplete=res; t.onerror=()=>rej(t.error); }); }
+  async function get(k){ const db=await open(); return new Promise((res,rej)=>{
+    const t=db.transaction("files","readonly"); const q=t.objectStore("files").get(k);
+    q.onsuccess=()=>res(q.result); q.onerror=()=>rej(q.error); }); }
+  async function del(k){ const db=await open(); return new Promise((res,rej)=>{
+    const t=db.transaction("files","readwrite"); t.objectStore("files").delete(k);
+    t.oncomplete=res; t.onerror=()=>rej(t.error); }); }
+  return {set,get,del};
+})();
+
+/* ---------- Config im localStorage ---------- */
+const CFG_KEY = "quiz42001.cfg";
+function loadCfg(){ try{ return JSON.parse(localStorage.getItem(CFG_KEY))||{}; }catch{ return {}; } }
+function saveCfg(c){ localStorage.setItem(CFG_KEY, JSON.stringify(c)); }
+let cfg = loadCfg();
+
+/* ---------- DOM ---------- */
+const $ = s=>document.querySelector(s);
+const setupBar=$("#setupbar"), setup=$("#setup"), quiz=$("#quiz");
+const apiKeyEl=$("#apiKey"), modelEl=$("#model");
+const normStatus=$("#normStatus"), kursStatus=$("#kursStatus");
+const setupErr=$("#setupErr");
+const video=$("#video"), shutter=$("#shutter"), modelBadge=$("#modelBadge");
+const overlay=$("#overlay"), ovSpinner=$("#ovSpinner"), ovMsg=$("#ovMsg"),
+      ovSub=$("#ovSub"), ovClose=$("#ovClose");
+const sheet=$("#sheet");
+
+/* ---------- Setup-Felder vorbelegen ---------- */
+apiKeyEl.value = cfg.apiKey || "";
+modelEl.value  = cfg.model  || "claude-sonnet-5-5";
+renderDocStatus();
+
+function renderDocStatus(){
+  if(cfg.normName){
+    const how = cfg.normFileId ? "hochgeladen (Files-API)" : "inline bereit";
+    normStatus.className="status ok";
+    normStatus.innerHTML=`<span class="dot" style="background:var(--hoch)"></span>${esc(cfg.normName)} · ${how}`;
+  } else {
+    normStatus.className="status";
+    normStatus.innerHTML=`<span class="dot" style="background:var(--muted)"></span>noch nicht geladen`;
+  }
+  if(cfg.kursName){
+    const how = cfg.kursFileId ? "hochgeladen" : "inline";
+    kursStatus.className="status ok";
+    kursStatus.innerHTML=`<span class="dot" style="background:var(--hoch)"></span>${esc(cfg.kursName)} · ${how}`;
+  } else {
+    kursStatus.className="status";
+    kursStatus.innerHTML=`<span class="dot" style="background:var(--muted)"></span>nicht gesetzt`;
+  }
+}
+function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+/* ---------- Datei-Picker ---------- */
+$("#pickNorm").onclick = ()=> $("#normFile").click();
+$("#pickKurs").onclick = ()=> $("#kursFile").click();
+
+$("#normFile").onchange = e=> handlePdf(e.target.files[0], "norm", normStatus);
+$("#kursFile").onchange = e=> handlePdf(e.target.files[0], "kurs", kursStatus);
+
+async function handlePdf(file, slot, statusEl){
+  if(!file) return;
+  if(file.type!=="application/pdf"){ statusEl.className="status err";
+    statusEl.textContent="Bitte eine PDF-Datei wählen."; return; }
+  statusEl.className="status work";
+  statusEl.innerHTML=`<span class="dot" style="background:var(--accent)"></span>speichere lokal…`;
+  try{
+    await idb.set(slot, file);                       // Blob lokal behalten (für Inline-Fallback & Re-Upload)
+    cfg[slot+"Name"]=file.name; cfg[slot+"FileId"]=null; saveCfg(cfg);
+    // Versuch: Files-API-Upload (einmalig)
+    const key = apiKeyEl.value.trim();
+    if(key){
+      statusEl.innerHTML=`<span class="dot" style="background:var(--accent)"></span>lade zur Files-API hoch…`;
+      try{
+        const id = await uploadFile(file, key);
+        cfg[slot+"FileId"]=id; saveCfg(cfg);
+      }catch(err){
+        // Fallback: inline. Kein harter Fehler.
+        cfg[slot+"FileId"]=null; saveCfg(cfg);
+        console.warn("Files-API-Upload fehlgeschlagen, nutze Inline:", err);
+      }
+    }
+    renderDocStatus();
+  }catch(err){
+    statusEl.className="status err";
+    statusEl.textContent="Speichern fehlgeschlagen: "+(err.message||err);
+  }
+}
+
+async function uploadFile(file, key){
+  const fd = new FormData();
+  fd.append("file", file, file.name || "norm.pdf");
+  const r = await fetch(API+"/files", {
+    method:"POST",
+    headers:{
+      "x-api-key":key,
+      "anthropic-version":AV,
+      "anthropic-dangerous-direct-browser-access":"true"
+    },
+    body: fd
+  });
+  if(!r.ok){ throw new Error("HTTP "+r.status+" "+(await r.text()).slice(0,200)); }
+  const j = await r.json();
+  if(!j.id) throw new Error("keine file_id erhalten");
+  return j.id;
+}
+
+/* ---------- Speichern & Start ---------- */
+$("#saveStart").onclick = ()=>{
+  setupErr.classList.add("hidden");
+  const key = apiKeyEl.value.trim();
+  if(!key){ return showSetupErr("Bitte den API-Key eintragen."); }
+  if(!cfg.normName){ return showSetupErr("Bitte den Normtext (PDF) laden."); }
+  cfg.apiKey = key; cfg.model = modelEl.value; saveCfg(cfg);
+  startQuiz();
+};
+function showSetupErr(m){ setupErr.classList.remove("hidden"); setupErr.textContent=m; }
+
+$("#toQuiz").onclick = ()=>{
+  if(!cfg.apiKey || !cfg.normName){ return showSetupErr("Erst API-Key und Normtext einrichten."); }
+  startQuiz();
+};
+$("#toSetup").onclick = ()=>{ stopCamera(); showSetup(); };
+
+function showSetup(){
+  quiz.classList.add("hidden"); setup.classList.remove("hidden"); setupBar.classList.remove("hidden");
+  apiKeyEl.value=cfg.apiKey||""; modelEl.value=cfg.model||"claude-sonnet-5-5"; renderDocStatus();
+}
+
+/* ---------- Kamera ---------- */
+let stream=null, busy=false;
+async function startQuiz(){
+  setup.classList.add("hidden"); setupBar.classList.add("hidden"); quiz.classList.remove("hidden");
+  modelBadge.textContent = MODEL_LABEL[cfg.model]||cfg.model;
+  hideSheet(); hideOverlay();
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({
+      video:{ facingMode:{ideal:"environment"}, width:{ideal:1920}, height:{ideal:1080} }, audio:false
+    });
+    video.srcObject = stream;
+    await video.play().catch(()=>{});
+  }catch(err){
+    showOverlay("Kamerazugriff nötig", "Bitte in den Einstellungen Kamerazugriff erlauben und die Seite neu öffnen. ("+(err.name||err)+")", true);
+  }
+}
+function stopCamera(){ if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; } }
+
+/* ---------- Auslöser: Button + Leertaste/Bluetooth ---------- */
+shutter.onclick = capture;
+document.addEventListener("keydown", e=>{
+  if(quiz.classList.contains("hidden")) return;
+  if(e.code==="Space"||e.key===" "||e.key==="Enter"){ e.preventDefault(); if(!busy) capture(); }
+});
+$("#again").onclick = ()=>{ hideSheet(); };
+$("#ovClose").onclick = ()=> hideOverlay();
+
+/* ---------- Capture → verkleinern → analysieren ---------- */
+async function capture(){
+  if(busy || !video.videoWidth) return;
+  busy=true; shutter.disabled=true; hideSheet();
+  showOverlay("Analysiere…","", false);
+  try{
+    const img = grabFrame();            // {data(base64), media}
+    const result = await analyze(img.data);
+    renderResult(result);
+  }catch(err){
+    handleApiError(err);
+  }finally{
+    busy=false; shutter.disabled=false;
+  }
+}
+
+function grabFrame(){
+  const vw=video.videoWidth, vh=video.videoHeight;
+  const scale = Math.min(1, MAX_EDGE/Math.max(vw,vh));
+  const w=Math.round(vw*scale), h=Math.round(vh*scale);
+  const c=document.createElement("canvas"); c.width=w; c.height=h;
+  c.getContext("2d").drawImage(video,0,0,w,h);
+  const url=c.toDataURL("image/jpeg",JPEG_Q);
+  return { data:url.split(",")[1], media:"image/jpeg" };
+}
+
+/* ---------- System-Prompt ---------- */
+const SYSTEM = [
+"Du bist ein Assistent für ein Selbstlernquiz zur Norm ISO/IEC 42001 (AI management system).",
+"Das beigefügte Dokument ist die englische Originalfassung von ISO/IEC 42001 (und optional ein Kursskript). Es ist deine alleinige fachliche Grundlage.",
+"Das Foto zeigt genau EINE deutschsprachige Quizfrage mit ihren Antwortoptionen. Es kann Einfachauswahl, Mehrfachauswahl oder eine Zuordnungsfrage sein.",
+"Vorgehen:",
+"1. Lies die Frage und ALLE Optionen vollständig aus dem Foto.",
+"2. Erkenne den Fragetyp und – bei Mehrfachauswahl – wie viele Antworten verlangt werden.",
+"3. Löse deutsche Fachbegriffe über den englischen Originalbegriff der Norm auf (z. B. Folgenabschätzung → AI system impact assessment) und beantworte die Frage ausschließlich anhand des Dokuments.",
+"4. Gib die Antwort GENAU im Format der Frage an: Buchstabe(n) wie 'B' oder 'B und D', Nummer(n) wie '1 und 3', oder Zuordnung wie '1 zu c; 2 zu a'.",
+"Regeln für den Sicherheitswert: 'hoch' = klar durch die Norm gedeckt; 'mittel' = plausibel, aber nicht eindeutig; 'niedrig' = unsicher oder die Norm liefert keine Grundlage.",
+"Wenn das Foto unleserlich oder die Frage/Optionen abgeschnitten sind: setze readable=false und message='Bitte neu aufnehmen'.",
+"Wenn die Frage nicht zum Normthema gehört: confidence='niedrig' und erkläre in message, dass die Norm keine Grundlage liefert.",
+"Bei Mehrfachauswahl ohne Mengenangabe: nenne die zutreffenden Antworten und weise in message darauf hin, dass die geforderte Anzahl fehlt.",
+"Antworte AUSSCHLIESSLICH mit einem einzigen JSON-Objekt, ohne Markdown, ohne Text davor oder danach, mit genau diesen Feldern:",
+'{"readable": true|false, "type": "einfach"|"mehrfach"|"zuordnung"|"unklar", "answer": "Antwort im Format der Frage", "confidence": "hoch"|"mittel"|"niedrig", "reason": "ein kurzer Satz Begründung auf Deutsch", "message": "" }',
+"'message' bleibt leer, außer es gibt einen Hinweis (nicht lesbar / keine Normgrundlage / fehlende Anzahl)."
+].join("\n");
+
+/* ---------- API-Aufruf ---------- */
+async function analyze(imgB64){
+  const key = cfg.apiKey;
+  const content = [];
+
+  // Dokument(e) als stabiler, cachebarer Präfix. Letztes Dokument trägt den Cache-Breakpoint.
+  const docs = [];
+  docs.push(await docBlock("norm"));
+  if(cfg.kursName){ docs.push(await docBlock("kurs")); }
+  docs.forEach((d,i)=>{ if(i===docs.length-1) d.cache_control={type:"ephemeral"}; content.push(d); });
+
+  content.push({ type:"image", source:{ type:"base64", media_type:"image/jpeg", data:imgB64 } });
+  content.push({ type:"text", text:"Hier ist das Foto der Quizseite. Beantworte die Frage im geforderten Format und antworte nur mit dem JSON-Objekt." });
+
+  const body = {
+    model: cfg.model,
+    max_tokens: 1024,
+    output_config: { effort: "low" },
+    system: SYSTEM,
+    messages: [ { role:"user", content } ]
+  };
+
+  const r = await fetch(API+"/messages", {
+    method:"POST",
+    headers:{
+      "content-type":"application/json",
+      "x-api-key":key,
+      "anthropic-version":AV,
+      "anthropic-dangerous-direct-browser-access":"true"
+    },
+    body: JSON.stringify(body)
+  });
+
+  if(!r.ok){
+    let detail=""; try{ const j=await r.json(); detail=j.error?.message||JSON.stringify(j); }
+    catch{ detail=await r.text().catch(()=> ""); }
+    const e=new Error(detail||("HTTP "+r.status)); e.status=r.status; throw e;
+  }
+  const j = await r.json();
+  const text = (j.content||[]).filter(b=>b.type==="text").map(b=>b.text).join("").trim();
+  return parseResult(text);
+}
+
+// Dokument-Block: file_id wenn vorhanden, sonst inline base64 aus IndexedDB
+async function docBlock(slot){
+  const id = cfg[slot+"FileId"];
+  if(id){ return { type:"document", source:{ type:"file", file_id:id } }; }
+  const blob = await idb.get(slot);
+  if(!blob) throw Object.assign(new Error("Normtext fehlt – bitte erneut laden."), {local:true});
+  const b64 = await blobToB64(blob);
+  return { type:"document", source:{ type:"base64", media_type:"application/pdf", data:b64 } };
+}
+function blobToB64(blob){
+  return new Promise((res,rej)=>{ const r=new FileReader();
+    r.onload=()=>res(r.result.split(",")[1]); r.onerror=()=>rej(r.error); r.readAsDataURL(blob); });
+}
+
+function parseResult(text){
+  let obj=null;
+  try{ obj=JSON.parse(text); }
+  catch{ const m=text.match(/\{[\s\S]*\}/); if(m){ try{ obj=JSON.parse(m[0]); }catch{} } }
+  if(!obj||typeof obj!=="object"){ throw new Error("Antwort nicht lesbar: "+text.slice(0,160)); }
+  return obj;
+}
+
+/* ---------- Ergebnis anzeigen ---------- */
+function renderResult(res){
+  hideOverlay();
+  if(res.readable===false){
+    showOverlay("Bitte neu aufnehmen", res.message||"Das Foto war unleserlich oder die Frage abgeschnitten.", true);
+    return;
+  }
+  $("#rType").textContent = ({einfach:"Einfachauswahl",mehrfach:"Mehrfachauswahl",zuordnung:"Zuordnung",unklar:""}[res.type]||"");
+  $("#rAnswer").textContent = res.answer || "—";
+  const conf = (res.confidence||"mittel").toLowerCase();
+  const confEl=$("#rConf");
+  confEl.className = "conf "+(["hoch","mittel","niedrig"].includes(conf)?conf:"mittel");
+  $("#rConfTxt").textContent = "Sicherheit: "+(conf==="hoch"?"hoch":conf==="niedrig"?"niedrig":"mittel");
+  const note=$("#rNote");
+  if(res.message && String(res.message).trim()){ note.classList.remove("hidden"); note.textContent=res.message; }
+  else note.classList.add("hidden");
+  const reason=$("#rReason");
+  if(res.reason){ reason.textContent=res.reason; $("#rReasonWrap").classList.remove("hidden"); }
+  else $("#rReasonWrap").classList.add("hidden");
+  $("#rReasonWrap").open=false;
+  showSheet();
+}
+
+/* ---------- Fehlerbehandlung ---------- */
+function handleApiError(err){
+  if(err.local){ showOverlay("Normtext fehlt", err.message+" Bitte in den Einstellungen erneut laden.", true); return; }
+  const s=err.status;
+  let title="Fehler", msg=err.message||String(err);
+  if(s===401||s===403){ title="API-Key abgelehnt"; msg="Der Key ist ungültig oder hat keine Berechtigung. In den Einstellungen prüfen."; }
+  else if(s===429){ title="Rate-Limit"; msg="Zu viele Anfragen oder Ausgabenlimit erreicht. Kurz warten und erneut tippen."; }
+  else if(s===400 && /credit|billing|quota|budget|balance/i.test(msg)){ title="Budget-Limit"; msg="Das Ausgabenbudget ist erreicht. Kein automatisches Nachladen – in der Console prüfen."; }
+  else if(s===413 || /too large|request too/i.test(msg)){ title="Bild/PDF zu groß"; msg="Erneut mit etwas mehr Abstand aufnehmen."; }
+  else if(!s){ title="Kein Netz oder API-Fehler"; msg="Keine Verbindung. Erneut tippen wiederholt die Anfrage.\n"+msg; }
+  showOverlay(title, msg + (s?("\n(Code "+s+")"):""), true);
+}
+
+/* ---------- Overlay / Sheet Helfer ---------- */
+function showOverlay(msg, sub, isError){
+  overlay.classList.remove("hidden");
+  ovMsg.textContent=msg; ovSub.textContent=sub||"";
+  ovSpinner.style.display = isError?"none":"block";
+  ovClose.style.display   = isError?"inline-block":"none";
+}
+function hideOverlay(){ overlay.classList.add("hidden"); }
+function showSheet(){ sheet.classList.add("show"); }
+function hideSheet(){ sheet.classList.remove("show"); }
+
+/* ---------- Start: direkt ins Quiz, wenn eingerichtet ---------- */
+if(cfg.apiKey && cfg.normName){ /* bleibt im Setup, Nutzer tippt auf 📷 oder Speichern */ }
+</script>
+</body>
+</html>
