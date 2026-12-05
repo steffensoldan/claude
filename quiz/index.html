@@ -479,12 +479,10 @@ function speak(text, onDone){
   if(!cfg.tts || !('speechSynthesis'in window) || !text){ if(onDone) onDone(); return; }
   try{
     speechSynthesis.cancel();
-    if(recog){ try{ recog.stop(); }catch{} }             // nicht die eigene Stimme hören
-    speaking=true;
+    speaking=true;                                        // Treffer werden währenddessen ignoriert
     const u=new SpeechSynthesisUtterance(text); u.lang="de-DE"; u.rate=1.0;
     let fired=false;
-    const done=()=>{ if(fired) return; fired=true; speaking=false;
-      if(voiceOn){ try{ recog&&recog.start(); }catch{} } if(onDone){ try{onDone();}catch{} } };
+    const done=()=>{ if(fired) return; fired=true; speaking=false; if(onDone){ try{onDone();}catch{} } };
     u.onend=done; u.onerror=done;
     speechSynthesis.speak(u);
   }catch(e){ console.warn("tts",e); speaking=false; if(onDone) onDone(); }
@@ -504,7 +502,8 @@ function startVoice(){
     if(/(^|\s)(los|jetzt|start|aufnehmen|foto|fo+h?|pho|go|o+h*|oh+)(\s|$)/.test(t) && !busy && !speaking) capture(); };
   recog.onerror=ev=>{ if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){
       voiceOn=false; updateVoiceUI(); toast("Mikrofon nicht erlaubt – in den Einstellungen freigeben"); } };
-  recog.onend=()=>{ if(voiceOn && !speaking){ try{ recog.start(); }catch{} } };
+  recog.onend=()=>{ if(!voiceOn) return;               // nach jedem Ende zuverlässig neu starten
+    clearTimeout(recog._rt); recog._rt=setTimeout(()=>{ if(voiceOn){ try{ recog.start(); }catch(e){ console.warn("sr-restart",e); } } }, 300); };
   voiceOn=true; try{ recog.start(); }catch(e){ console.warn("sr",e); }
   updateVoiceUI(); toast("Höre auf „los“ …");
 }
