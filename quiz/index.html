@@ -477,12 +477,14 @@ function speak(text, onDone){
   if(!cfg.tts || !('speechSynthesis'in window) || !text){ if(onDone) onDone(); return; }
   try{
     speechSynthesis.cancel();
-    speaking=true;                                        // Treffer werden währenddessen ignoriert
-    const u=new SpeechSynthesisUtterance(text); u.lang="de-DE"; u.rate=1.0;
+    speaking=true;
     let fired=false;
     const done=()=>{ if(fired) return; fired=true; speaking=false; if(onDone){ try{onDone();}catch{} } };
-    u.onend=done; u.onerror=done;
-    speechSynthesis.speak(u);
+    const say=(t, after)=>{ const u=new SpeechSynthesisUtterance(t); u.lang="de-DE"; u.rate=0.8; // langsam
+      let once=false; const fin=()=>{ if(once) return; once=true; after(); };
+      u.onend=fin; u.onerror=fin; speechSynthesis.speak(u); };
+    // einmal sprechen, kurze Pause, dann einmal wiederholen
+    say(text, ()=> setTimeout(()=> say(text, done), 450));
   }catch(e){ console.warn("tts",e); speaking=false; if(onDone) onDone(); }
 }
 function backToCamera(){ hideSheet(); hideOverlay(); resumeCamera(); }
@@ -548,6 +550,7 @@ const SYSTEM = [
 "2. Erkenne den Fragetyp und – bei Mehrfachauswahl – wie viele Antworten verlangt werden.",
 "3. Löse deutsche Fachbegriffe über den englischen Originalbegriff der Norm auf (z. B. Folgenabschätzung → AI system impact assessment) und beantworte die Frage ausschließlich anhand des Dokuments.",
 "4. Gib die Antwort GENAU im Format der Frage an: Buchstabe(n) wie 'B' oder 'B und D', Nummer(n) wie '1 und 3', oder Zuordnung wie '1 zu c; 2 zu a'.",
+"Römische Ziffern sind Zahlen, keine Buchstaben: I=1, II=2, III=3, IV=4, V=5. Nummeriert die Frage ihre Optionen römisch (I, II, III …), dann gib die Antwort als arabische Zahl an (z. B. '1', nicht 'I' oder 'der Buchstabe I').",
 "Regeln für den Sicherheitswert: 'hoch' = klar durch die Norm gedeckt; 'mittel' = plausibel, aber nicht eindeutig; 'niedrig' = unsicher oder die Norm liefert keine Grundlage.",
 "Wenn das Foto unleserlich ist: readable=false, message='Foto unleserlich – bitte neu aufnehmen'.",
 "Wenn der Fragetext lesbar ist, aber die Antwortoptionen fehlen oder abgeschnitten sind: readable=false, message='Antwortoptionen nicht im Bild – bitte die ganze Frage samt aller Optionen aufnehmen'.",
@@ -633,7 +636,7 @@ function renderResult(res){
                 : /unleserlich|unscharf|lesbar/i.test(m) ? "Foto unleserlich"
                 : "Nicht auswertbar";
     showOverlay(title, m||"Die ganze Frage samt aller Optionen aufnehmen.", true);
-    if(cfg.tts && ('speechSynthesis'in window)){ scheduleBack(9000); speak(m||title, ()=>scheduleBack(2500)); }
+    if(cfg.tts && ('speechSynthesis'in window)){ scheduleBack(15000); speak(m||title, ()=>scheduleBack(2500)); }
     else scheduleBack(6500);
     return;
   }
@@ -651,8 +654,8 @@ function renderResult(res){
   else $("#rReasonWrap").classList.add("hidden");
   $("#rReasonWrap").open=false;
   showSheet();
-  const phrase = "Antwort: "+(res.answer||"keine Antwort")+". Sicherheit "+(conf==="hoch"?"hoch":conf==="niedrig"?"niedrig":"mittel")+".";
-  if(cfg.tts && ('speechSynthesis'in window)){ scheduleBack(10000); speak(phrase, ()=>scheduleBack(2000)); }
+  const phrase = "Antwort: "+(res.answer||"keine Antwort")+".";
+  if(cfg.tts && ('speechSynthesis'in window)){ scheduleBack(16000); speak(phrase, ()=>scheduleBack(2000)); }
   else scheduleBack(6000);
 }
 
@@ -685,7 +688,7 @@ function showSheet(){ sheet.classList.add("show"); }
 function hideSheet(){ sheet.classList.remove("show"); }
 
 /* ---------- Versionsanzeige + Cache-Buster ---------- */
-const APP_VERSION="15 (2026-12-05)";
+const APP_VERSION="16 (2026-12-05)";
 $("#appVer").textContent=APP_VERSION;
 $("#reloadFresh").onclick=(e)=>{ e.preventDefault(); location.href=location.pathname+"?v="+Date.now(); };
 

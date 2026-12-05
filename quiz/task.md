@@ -2,8 +2,8 @@
 
 ## Aktueller Stand
 * **Zuletzt bearbeitet:** 2026-12-05 durch Claude Code
-* **Letzter Meilenstein:** App-Version 15 — Sprachauslöser entfernt, Kamera gegen Einfrieren abgesichert; gepusht auf `claude/festive-hawking-f8kqtk`.
-* **Nächster Schritt:** Zielgerät-Verifikation v15 durch Nutzer (zweiter Aufnahme-Durchlauf, Kamera-Wiederanlauf nach App-Wechsel).
+* **Letzter Meilenstein:** App-Version 16 — Sprachausgabe langsamer (rate 0,8) + einmalige Wiederholung, Sicherheitsgrad nicht mehr vorgelesen (Anzeige bleibt), Prompt: römische Ziffern als Zahlen.
+* **Nächster Schritt:** Zielgerät-Verifikation v16 durch Nutzer (Vorlesen, römische Ziffern).
 * **Offene Fragen / Blockaden:** Keine (wartet auf Nutzertest).
 
 ---
@@ -24,6 +24,8 @@
 - [x] Hinweis-Overlay über dem Rahmen entfernt
 - [x] Sprachauslöser entfernt (auf Zielgerät unzuverlässig / Kamera-Konflikt)
 - [x] `resumeCamera()` + `visibilitychange`/`pageshow` gegen schwarze/eingefrorene Kamera
+- [x] Sprachausgabe langsamer + einmalige Wiederholung; Sicherheitsgrad nicht mehr vorgelesen
+- [x] Prompt: römische Ziffern (I, II, III …) als arabische Zahlen auswerten
 
 ## 3. Verifizierung & Dokumentation
 - [x] Headless-Smoke-Test bestanden (keine JS-Fehler, Version 15, Grundelemente)
