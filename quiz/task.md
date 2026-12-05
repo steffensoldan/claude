@@ -2,8 +2,8 @@
 
 ## Aktueller Stand
 * **Zuletzt bearbeitet:** 2026-12-05 durch Claude Code
-* **Letzter Meilenstein:** App-Version 16 — Sprachausgabe langsamer (rate 0,8) + einmalige Wiederholung, Sicherheitsgrad nicht mehr vorgelesen (Anzeige bleibt), Prompt: römische Ziffern als Zahlen.
-* **Nächster Schritt:** Zielgerät-Verifikation v16 durch Nutzer (Vorlesen, römische Ziffern).
+* **Letzter Meilenstein:** App-Version 17 — leere Antwort trotz Lesbarkeit behoben: Prompt erzwingt konkrete Antwort, `effort` auf 'medium', bei fehlender Antwort wird Begründung aufgeklappt/vorgelesen.
+* **Nächster Schritt:** Zielgerät-Verifikation v17 durch Nutzer (konkrete Antwort statt „keine Antwort").
 * **Offene Fragen / Blockaden:** Keine (wartet auf Nutzertest).
 
 ---
@@ -26,6 +26,7 @@
 - [x] `resumeCamera()` + `visibilitychange`/`pageshow` gegen schwarze/eingefrorene Kamera
 - [x] Sprachausgabe langsamer + einmalige Wiederholung; Sicherheitsgrad nicht mehr vorgelesen
 - [x] Prompt: römische Ziffern (I, II, III …) als arabische Zahlen auswerten
+- [x] Leere Antwort trotz Lesbarkeit behoben: Prompt erzwingt konkrete Antwort, effort=medium, Begründung bei leerer Antwort aufklappen/vorlesen
 
 ## 3. Verifizierung & Dokumentation
 - [x] Headless-Smoke-Test bestanden (keine JS-Fehler, Version 15, Grundelemente)

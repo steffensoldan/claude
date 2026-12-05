@@ -551,6 +551,7 @@ const SYSTEM = [
 "3. Löse deutsche Fachbegriffe über den englischen Originalbegriff der Norm auf (z. B. Folgenabschätzung → AI system impact assessment) und beantworte die Frage ausschließlich anhand des Dokuments.",
 "4. Gib die Antwort GENAU im Format der Frage an: Buchstabe(n) wie 'B' oder 'B und D', Nummer(n) wie '1 und 3', oder Zuordnung wie '1 zu c; 2 zu a'.",
 "Römische Ziffern sind Zahlen, keine Buchstaben: I=1, II=2, III=3, IV=4, V=5. Nummeriert die Frage ihre Optionen römisch (I, II, III …), dann gib die Antwort als arabische Zahl an (z. B. '1', nicht 'I' oder 'der Buchstabe I').",
+"WICHTIG: Ist das Foto lesbar (readable=true), MUSST du immer eine konkrete Antwort im Feld 'answer' liefern – niemals leer. Bist du unsicher, nenne trotzdem die wahrscheinlichste Option und setze confidence auf 'mittel' oder 'niedrig'. Das Feld 'answer' bleibt ausschließlich dann leer, wenn readable=false.",
 "Regeln für den Sicherheitswert: 'hoch' = klar durch die Norm gedeckt; 'mittel' = plausibel, aber nicht eindeutig; 'niedrig' = unsicher oder die Norm liefert keine Grundlage.",
 "Wenn das Foto unleserlich ist: readable=false, message='Foto unleserlich – bitte neu aufnehmen'.",
 "Wenn der Fragetext lesbar ist, aber die Antwortoptionen fehlen oder abgeschnitten sind: readable=false, message='Antwortoptionen nicht im Bild – bitte die ganze Frage samt aller Optionen aufnehmen'.",
@@ -578,7 +579,7 @@ async function analyze(imgB64){
   const body = {
     model: cfg.model,
     max_tokens: 1024,
-    output_config: { effort: "low" },
+    output_config: { effort: "medium" },
     system: SYSTEM,
     messages: [ { role:"user", content } ]
   };
@@ -640,8 +641,9 @@ function renderResult(res){
     else scheduleBack(6500);
     return;
   }
+  const hasAnswer = res.answer && String(res.answer).trim();
   $("#rType").textContent = ({einfach:"Einfachauswahl",mehrfach:"Mehrfachauswahl",zuordnung:"Zuordnung",unklar:""}[res.type]||"");
-  $("#rAnswer").textContent = res.answer || "—";
+  $("#rAnswer").textContent = hasAnswer ? res.answer : "—";
   const conf = (res.confidence||"mittel").toLowerCase();
   const confEl=$("#rConf");
   confEl.className = "conf "+(["hoch","mittel","niedrig"].includes(conf)?conf:"mittel");
@@ -652,9 +654,10 @@ function renderResult(res){
   const reason=$("#rReason");
   if(res.reason){ reason.textContent=res.reason; $("#rReasonWrap").classList.remove("hidden"); }
   else $("#rReasonWrap").classList.add("hidden");
-  $("#rReasonWrap").open=false;
+  $("#rReasonWrap").open = !hasAnswer;   // bei fehlender Antwort Begründung gleich aufklappen
   showSheet();
-  const phrase = "Antwort: "+(res.answer||"keine Antwort")+".";
+  const phrase = hasAnswer ? ("Antwort: "+res.answer+".")
+               : (res.reason ? String(res.reason) : "Keine eindeutige Antwort. Bitte Begründung lesen.");
   if(cfg.tts && ('speechSynthesis'in window)){ scheduleBack(16000); speak(phrase, ()=>scheduleBack(2000)); }
   else scheduleBack(6000);
 }
@@ -688,7 +691,7 @@ function showSheet(){ sheet.classList.add("show"); }
 function hideSheet(){ sheet.classList.remove("show"); }
 
 /* ---------- Versionsanzeige + Cache-Buster ---------- */
-const APP_VERSION="16 (2026-12-05)";
+const APP_VERSION="17 (2026-12-05)";
 $("#appVer").textContent=APP_VERSION;
 $("#reloadFresh").onclick=(e)=>{ e.preventDefault(); location.href=location.pathname+"?v="+Date.now(); };
 
