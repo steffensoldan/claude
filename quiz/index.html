@@ -377,15 +377,20 @@ async function ensureUploaded(slot){
 async function uploadFile(blob, name, key){
   const fd = new FormData();
   fd.append("file", blob, name || "norm.pdf");
-  const r = await fetch(API+"/files", {
-    method:"POST",
-    headers:{
-      "x-api-key":key,
-      "anthropic-version":AV,
-      "anthropic-dangerous-direct-browser-access":"true"
-    },
-    body: fd
-  });
+  const ctrl=new AbortController(); const to=setTimeout(()=>ctrl.abort(),90000);
+  let r;
+  try{
+    r = await fetch(API+"/files", {
+      method:"POST",
+      headers:{
+        "x-api-key":key,
+        "anthropic-version":AV,
+        "anthropic-dangerous-direct-browser-access":"true"
+      },
+      body: fd,
+      signal: ctrl.signal
+    });
+  } finally { clearTimeout(to); }
   if(!r.ok){ throw new Error("HTTP "+r.status+" "+(await r.text()).slice(0,200)); }
   const j = await r.json();
   if(!j.id) throw new Error("keine file_id erhalten");
@@ -430,14 +435,20 @@ async function startQuiz(){
   if(cfg.tts===undefined){ cfg.tts=true; saveCfg(cfg); }
   voiceOn=false; updateTtsUI(); updateVoiceUI();
   hideSheet(); hideOverlay();
+  await startCamera();
+}
+async function startCamera(){
+  if(stream && video.videoWidth) { hideOverlay(); return true; }
   try{
     stream = await navigator.mediaDevices.getUserMedia({
       video:{ facingMode:{ideal:"environment"}, width:{ideal:1920}, height:{ideal:1080} }, audio:false
     });
     video.srcObject = stream;
     await video.play().catch(()=>{});
+    hideOverlay(); return true;
   }catch(err){
-    showOverlay("Kamerazugriff nötig", "Bitte in den Einstellungen Kamerazugriff erlauben und die Seite neu öffnen. ("+(err.name||err)+")", true);
+    showOverlay("Kamerazugriff nötig", "Bitte Kamerazugriff erlauben. ("+(err.name||err)+")", true);
+    return false;
   }
 }
 function stopCamera(){ if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; } }
@@ -501,7 +512,8 @@ $("#ovClose").onclick = ()=> hideOverlay();
 
 /* ---------- Capture → verkleinern → analysieren ---------- */
 async function capture(){
-  if(busy || !video.videoWidth) return;
+  if(busy){ toast("Auswertung läuft noch…"); return; }
+  if(!video.videoWidth){ toast("Kamera nicht aktiv – starte neu…"); startCamera(); return; }
   busy=true; shutter.disabled=true; hideSheet();
   showOverlay("Analysiere…","", false);
   try{
@@ -567,16 +579,21 @@ async function analyze(imgB64){
     messages: [ { role:"user", content } ]
   };
 
-  const r = await fetch(API+"/messages", {
-    method:"POST",
-    headers:{
-      "content-type":"application/json",
-      "x-api-key":key,
-      "anthropic-version":AV,
-      "anthropic-dangerous-direct-browser-access":"true"
-    },
-    body: JSON.stringify(body)
-  });
+  const ctrl=new AbortController(); const to=setTimeout(()=>ctrl.abort(),60000);
+  let r;
+  try{
+    r = await fetch(API+"/messages", {
+      method:"POST",
+      headers:{
+        "content-type":"application/json",
+        "x-api-key":key,
+        "anthropic-version":AV,
+        "anthropic-dangerous-direct-browser-access":"true"
+      },
+      body: JSON.stringify(body),
+      signal: ctrl.signal
+    });
+  } finally { clearTimeout(to); }
 
   if(!r.ok){
     let detail=""; try{ const j=await r.json(); detail=j.error?.message||JSON.stringify(j); }
@@ -638,6 +655,10 @@ function renderResult(res){
 /* ---------- Fehlerbehandlung ---------- */
 function handleApiError(err){
   if(err.local){ showOverlay("Normtext fehlt", err.message+" Bitte in den Einstellungen erneut laden.", true); return; }
+  if(err.name==="AbortError"){
+    showOverlay("Zeitüberschreitung","Die Anfrage hat zu lange gedauert – vermutlich großes PDF inline oder schwaches Netz. Erneut auslösen. Tipp: Normtext in den Einstellungen neu laden, damit der Files-API-Upload greift (kleinere Anfragen).",true);
+    return;
+  }
   const s=err.status;
   let title="Fehler", msg=err.message||String(err);
   if(s===401||s===403){ title="API-Key abgelehnt"; msg="Der Key ist ungültig oder hat keine Berechtigung. In den Einstellungen prüfen."; }
